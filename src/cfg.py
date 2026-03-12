@@ -5,11 +5,14 @@ Simulation configuration for M1 model (using NetPyNE)
 
 Contributors: salvadordura@gmail.com
 """
-import os
 
 from netpyne import specs
 import pickle
+from pathlib import Path
+import defs
+import gc
 
+cwd = str(Path.cwd())
 cfg = specs.SimConfig()  
 
 #------------------------------------------------------------------------------
@@ -17,32 +20,53 @@ cfg = specs.SimConfig()
 # SIMULATION CONFIGURATION
 #
 #------------------------------------------------------------------------------
-
+cfg._batchtk_label_pointer = None
+cfg._batchtk_path_pointer = None
 
 #------------------------------------------------------------------------------
 # Run parameters
 #------------------------------------------------------------------------------
-cfg.transient = 500
-cfg.preTone = 500
-cfg.postTone = 500 # Movement part
-cfg.duration = cfg.transient + cfg.preTone + cfg.postTone
+
+cfg.diversity = True
+cfg.percentage = 0.05  # percentage of variation in somatic passive properties in the populations
+
+cfg.preTone = 1500
+cfg.postTone = 1500 # Movement part
+cfg.SimulateBaseline = True
+cfg.addInVivoThalamus = False # To add the sampled spike times from in-vivo recordings on TVL
+if cfg.addInVivoThalamus: 
+     cfg.preTone = 1500 
+     cfg.postTone = 1500
+cfg.duration = cfg.preTone + cfg.postTone
 cfg.dt = 0.025
-cfg.seeds = {'conn': 4321, 'stim': 1234, 'loc': 4321} 
+cfg.seeds = {'conn': 4321, 'stim': 1234, 'loc': 4321, 'tvl_sampling': 1234, 'cell': 1234} 
 cfg.hParams = {'celsius': 34, 'v_init': -80}  
-cfg.verbose = 0
-cfg.createNEURONObj = 1
-cfg.createPyStruct = 1
+cfg.verbose = False
+cfg.createNEURONObj = True
+cfg.createPyStruct = True
 cfg.connRandomSecFromList = False  # set to false for reproducibility 
 cfg.cvode_active = False
 cfg.cvode_atol = 1e-6
 cfg.cache_efficient = True
 cfg.printRunTime = 0.1
+cfg.printSynsAfterRule = False
+cfg.pt3dRelativeToCellLocation = True
 cfg.oneSynPerNetcon = True  # only affects conns not in subconnParams; produces identical results
+cfg.validateNetParams = True
+cfg.progressBar = 0
 
 cfg.includeParamsLabel = False
-cfg.printPopAvgRates = [cfg.transient, cfg.duration]
+cfg.timeRanges = [cfg.duration-cfg.postTone, cfg.duration]
+cfg.printPopAvgRates = cfg.timeRanges
 
 cfg.checkErrors = False
+cfg.checkErrorsVerbose = False
+
+cfg.rand123GlobalIndex = None
+cfg.coreneuron = True
+cfg.random123 = True
+cfg.gpu = False
+
 #------------------------------------------------------------------------------
 # Recording 
 #------------------------------------------------------------------------------
@@ -51,6 +75,7 @@ allpops = ['NGF1', 'IT2', 'PV2', 'SOM2', 'VIP2', 'NGF2',
            'IT5A', 'PV5A', 'SOM5A','VIP5A','NGF5A',
            'IT5B', 'PT5B', 'PV5B', 'SOM5B','VIP5B','NGF5B',
            'IT6','CT6','PV6','SOM6','VIP6','NGF6']
+recpops = ['PV2', 'PV4', 'PV5A', 'PV5B', 'PV6', 'PT5B']
 cfg.cellsrec = 1
 if cfg.cellsrec == 0:  cfg.recordCells = ['all'] # record all cells
 elif cfg.cellsrec == 1: cfg.recordCells = [(pop,0) for pop in allpops] # record one cell of each pop
@@ -59,42 +84,155 @@ elif cfg.cellsrec == 3: cfg.recordCells = [(pop,50) for pop in ['IT5A', 'PT5B']]
 elif cfg.cellsrec == 4: cfg.recordCells = [(pop,50) for pop in ['IT2', 'IT4', 'IT5A', 'PT5B']] \
 										+ [('IT5A',x) for x in [393,447,579,19,104]] \
 										+ [('PT5B',x) for x in [393,447,579,19,104,214,1138,979,799]] # record selected cells
- 
-cfg.recordTraces = {'V_soma': {'sec':'soma', 'loc':0.5, 'var':'v'}}#,
-					# 'V_apic_23': {'sec':'apic_23', 'loc':0.5, 'var':'v', 'conds':{'pop': 'PT5B'}},
-					# 'V_apic_26': {'sec':'apic_26', 'loc':0.5, 'var':'v', 'conds':{'pop': 'PT5B'}},
-					# 'V_dend_5': {'sec':'dend_5', 'loc':0.5, 'var':'v', 'conds':{'pop': 'PT5B'}}}
-					#'I_AMPA_Adend2': {'sec':'Adend2', 'loc':0.5, 'synMech': 'AMPA', 'var': 'i'}}
-
-cfg.recordLFP = [[150, y, 150] for y in range(200,1300,100)]
+elif cfg.cellsrec == 5: cfg.recordCells =  [(pop, i) for pop in recpops for i in range(0,100,int(100/50))] # record 5 cells of each selected pop
 
 cfg.recordStim = False
 cfg.recordTime = False  
-cfg.recordStep = 0.1
-
+cfg.recordStep = cfg.dt
 
 #------------------------------------------------------------------------------
 # Saving
 #------------------------------------------------------------------------------
-cfg.gpu = False
-cfg.random123 = False
-cfg.progressBar = 0
-cfg.workingDir = str(os.getcwd())+'/..'
-cfg.addInVivoThalamus = False
-cfg.simLabel = 'v103_tune1_InVi_MTh'+str(cfg.addInVivoThalamus)
-cfg.saveFolder = cfg.workingDir+'/batchData/v103_manualTune'
+cfg.simLabel = 'v103_tune3'
+cfg.saveFolder = './batchData/v103_manualTune'
 cfg.savePickle = False
-cfg.saveJson = True
+cfg.saveJson = False
 cfg.saveDataInclude = ['simData', 'simConfig', 'netParams']#, 'net']
-cfg.backupCfgFile = None #['cfg.py', 'backupcfg/']
+cfg.backupCfgFile = None #['cfg.py', 'backupcfg/'] 
 cfg.gatherOnlySimData = False
 cfg.saveCellSecs = False
 cfg.saveCellConns = 0
 cfg.compactConnFormat = 0
 
+import os
+os.makedirs(cfg.saveFolder, exist_ok=True)
+
+#------------------------------------------------------------------------------
+# Analysis and plotting 
+#------------------------------------------------------------------------------
+with open('./cells/popColors.pkl', 'rb') as fileObj: popColors = pickle.load(fileObj)['popColors']
+
+# allpops = ['TVL']
+
+cfg.analysis['plotRaster'] = {'include': allpops, 'orderBy': ['pop', 'y'], 'timeRange': cfg.timeRanges,
+                             'saveFig': True, 'showFig': False, 'popRates': True, 
+                             'orderInverse': True, 'popColors': popColors, 'figSize': (12,18), 'lw': 0.3,
+                             'markerSize':3, 'marker': '.', 'dpi': 300} 
+
+cfg.recordTraces = {'V_soma': {'sec':'soma', 'loc':0.5, 'var':'v'}, 
+                    'V_apic_3': {'sec':'apic_3', 'loc':0.5, 'var':'v', 'conds':{'pop': 'PT5B'}},
+                    'V_dend_1': {'sec':'dend_1', 'loc':0.5, 'var':'v', 'conds':{'pop': 'PT5B'}}}
+
+cfg.analysis['plotTraces'] = {'include': cfg.recordCells, 'timeRange': cfg.timeRanges, 
+								'overlay': True, 'oneFigPer': 'cell', 'figSize': (10,4), 
+								'saveFig': True, 'subtitles': True} 
 #------------------------------------------------------------------------------
 # Cells
 #------------------------------------------------------------------------------
+cfg.pt5b_variant = "tim"        # "tim" or "standard"
+
+cfg.dendNa = 0.3 if cfg.pt5b_variant=="standard" else 0.3 # 0.3 for "standard", 1.0 for "tim"
+
+cfg.loadmutantParams = False # MUTANT LOADING IS CHANGING SOMETHING
+cfg.variant = 'WT' # L1666F, E1211K, D195G, R853Q, K1422E, M1879T, WT
+
+if cfg.loadmutantParams: ValueError("cfg.loadmutantParams is not implemented yet")
+
+# --- toggles ---
+cfg.heterozygous = False   # zero out na12mut
+cfg.blockNa      = False   # zero out na12 & na12mut
+cfg.KCNT1        = False  # apply KCNT1 mutation effects
+
+# --- mutation engine toggles (optional) ---
+cfg.mutations_enabled = False
+cfg.mutations_dry_run = False
+# They serve different needs: one controls whether we mutate at all; the other controls how (apply vs. preview). You can combine them:
+# enabled=True, dry_run=True → show planned changes, change nothing.
+# enabled=True, dry_run=False → apply changes.
+# enabled=False → ignore mutations entirely (dry_run is irrelevant).
+
+# --- base mutation list (you can add more here) ---
+cfg.mutations = []
+
+# HETEROZYGOUS: zero na12mut.gbar everywhere it exists
+if cfg.heterozygous:
+    cfg.mutations += [
+        {
+            "label": "PT5B_full",
+            "mech": "na12mut",
+            "param": "gbar",
+            "op": "set",
+            "value": 0.0,
+            "sections": "ALL",
+            "only_if_present": {"mech": "na12mut"},
+        }
+    ]
+
+# BLOCK Na: zero both na12.gbar and na12mut.gbar everywhere they exist
+if cfg.blockNa:
+    cfg.mutations += [
+        {
+            "label": "PT5B_full",
+            "mech": "na12",
+            "param": "gbar",
+            "op": "set",
+            "value": 0.0,
+            "sections": "ALL",
+            "only_if_present": {"mech": "na12"},
+        },
+        {
+            "label": "PT5B_full",
+            "mech": "na12mut",
+            "param": "gbar",
+            "op": "set",
+            "value": 0.0,
+            "sections": "ALL",
+            "only_if_present": {"mech": "na12mut"},
+        },
+        {
+            "label": "PT5B_full",
+            "mech": "nax",
+            "param": "gbar",
+            "op": "set",
+            "value": 0.0,
+            "sections": "ALL",
+            "only_if_present": {"mech": "nax"},
+        },
+    ]
+
+cfg.drugTreatment = False
+cfg.verbose_drug_changes = False
+cfg.drug_dry_run = False  # If True, will only print planned changes without applying them
+# Example “intrinsic” sheet rows
+cfg.cell_drugs = [
+    # Block sodium in PV and SOM (e.g., TTX): set gbar/gmax to 0 for all sodium mechs you use
+    {"cell_types": ["PV","SOM"], "mech": "nax",   "param": "gbar", "op": "set",   "value": 0.0, "sections": "ALL"},
+    {"cell_types": ["PT","IT"],  "mech": "nax",  "param": "gbar", "op": "set",   "value": 0.0, "sections": "ALL"},
+    {"cell_types": ["PT","IT"],  "mech": "na12",  "param": "gbar", "op": "set",   "value": 0.0, "sections": "ALL"},
+    {"cell_types": ["PT","IT"],  "mech": "na12mut","param":"gbar", "op": "set",   "value": 0.0, "sections": "ALL"},
+
+    # Ih blocker (ZD7288-like) on VIP only: scale to 20%
+    {"cell_types": ["VIP"], "mech": "Ih", "param": "gIhbar", "op": "scale", "value": 0.2, "sections": "ALL"},
+
+    # Boost HCN on NGF dendrite only
+    {"cell_types": ["NGF"], "mech": "hd", "param": "gbar", "op": "scale", "value": 1.5, "sections": ["dend"]},
+
+    # Reduce L-type Ca on SOM soma (catcb example would be 'gcatbar' etc.)
+    {"cell_types": ["SOM"], "mech": "catcb", "param": "gcatbar", "op": "scale", "value": 0.5, "sections": ["soma"]},
+]
+
+# Example “synaptic” sheet rows
+cfg.syn_drugs = [
+    # Ketamine-like NMDA reduction: halve tau2NMDA and reduce gain (example)
+    {"syn_mechs": ["NMDA"], "param": "tau2NMDA", "op": "scale", "value": 0.5},
+    # AMPA potentiation: faster decay and slightly larger conductance (if you model it via tau2 only)
+    {"syn_mechs": ["AMPA"], "param": "tau2", "op": "scale", "value": 0.8},
+    # GABA-A depolarizing shift (rare, example): Erev from -80 to -70
+    {"syn_mechs": ["GABAA","GABAA_VIP"], "param": "e", "op": "set", "value": -70},
+    # GABA-B slowing
+    {"syn_mechs": ["GABAB"], "param": "tau2", "op": "scale", "value": 1.25},
+]
+
 cfg.cellmod =  {'IT2': 'HH_reduced',
 				'IT4': 'HH_reduced',
 				'IT5A': 'HH_full',
@@ -103,8 +241,11 @@ cfg.cellmod =  {'IT2': 'HH_reduced',
 				'IT6': 'HH_reduced',
 				'CT6': 'HH_reduced'}
 
+ihQuiet = 1.0 # Factor for ih gbar in PT cells at quiet state
+# if cfg.pt5b_variant == "tim": ihQuiet = 0.5
+ihMovement = 0.25 # Factor for ih gbar in PT cells at movement state
 cfg.ihModel = 'migliore'  # ih model
-cfg.ihGbar = 1.0  # multiplicative factor for ih gbar in PT cells
+cfg.ihGbar = ihQuiet if cfg.SimulateBaseline else ihMovement # multiplicative factor for ih gbar in PT cells
 cfg.ihGbarZD = None # multiplicative factor for ih gbar in PT cells
 cfg.ihGbarBasal = 1.0 # 0.1 # multiplicative factor for ih gbar in PT cells
 cfg.ihlkc = 0.2 # ih leak param (used in Migliore)
@@ -113,19 +254,15 @@ cfg.ihlkcBelowSoma = 0.01
 cfg.ihlke = -86  # ih leak param (used in Migliore)
 cfg.ihSlope = 14*2
 
-cfg.removeNa = False  # simulate TTX; set gnabar=0s
 cfg.somaNa = 5
-cfg.dendNa = 0.3
 cfg.axonNa = 7
 cfg.axonRa = 0.005
 
 cfg.gpas = 0.5  # multiplicative factor for pas g in PT cells
 cfg.epas = 0.9  # multiplicative factor for pas e in PT cells
 
-cfg.KgbarFactor = 1.0 # multiplicative factor for K channels gbar in all E cells
-cfg.makeKgbarFactorEqualToNewFactor = False
-
-cfg.modifyMechs = {'startTime': cfg.transient+cfg.preTone, 'endTime': cfg.transient+cfg.preTone+cfg.postTone, 'cellType':'PT', 'mech': 'hd', 'property': 'gbar', 'newFactor': 1.00, 'origFactor': 0.75}
+cfg.modifyMechs = {'startTime': cfg.preTone, 'endTime': cfg.duration, 
+                   'cellType':'PT', 'mech': 'hd', 'property': 'gbar', 'newFactor': 1.00, 'origFactor': 0.75}
 
 #------------------------------------------------------------------------------
 # Synapses
@@ -138,19 +275,27 @@ cfg.synWeightFractionNGF = [0.5, 0.5] # NGF GABAA to GABAB ratio
 cfg.synsperconn = {'HH_full': 5, 'HH_reduced': 1, 'HH_simple': 1}
 cfg.AMPATau2Factor = 1.0
 
+cfg.addSynMechs = True
+cfg.distributeSynsUniformly = True
+
 #------------------------------------------------------------------------------
-# Network
+# Network 
 #------------------------------------------------------------------------------
-cfg.singleCellPops = 1  # Create pops with 1 single cell (to debug)
+cfg.layer = {'1':[0.0, 0.1], '2': [0.1,0.29], '4': [0.29,0.37], '5A': [0.37,0.47], '24':[0.1,0.37], '5B': [0.47,0.8], '6': [0.8,1.0], 
+'longTPO': [2.0,2.1], 'longTVL': [2.1,2.2], 'longS1': [2.2,2.3], 'longS2': [2.3,2.4], 'longcM1': [2.4,2.5], 'longM2': [2.5,2.6], 'longOC': [2.6,2.7]}  # normalized layer boundaries
+
+cfg.singleCellPops = False  # Create pops with 1 single cell (to debug)
 cfg.weightNorm = 1  # use weight normalization
 cfg.weightNormThreshold = 4.0  # weight normalization factor threshold
 
 cfg.addConn = 1
+cfg.allowConnsWithWeight0 = True
+cfg.allowSelfConns = False
 cfg.scale = 1.0
 cfg.sizeY = 1350.0
 cfg.sizeX = 300.0
 cfg.sizeZ = 300.0
-cfg.scaleDensity = 1.0 # 1.0
+cfg.scaleDensity = 1.0
 cfg.correctBorderThreshold = 150.0
 
 cfg.L5BrecurrentFactor = 1.0
@@ -162,10 +307,13 @@ cfg.EIGain = 1.0
 cfg.IEGain = 1.0
 cfg.IIGain = 1.0
 
-cfg.IEdisynapticBias = None  # increase prob of I->Ey conns if Ex->I and Ex->Ey exist
+## E->I by target cell type
+cfg.EICellTypeGain= {'PV': 1.0, 'SOM': 1.0, 'VIP': 1.0, 'NGF': 1.0}
+
+cfg.IEdisynapticBias = None  # increase prob of I->Ey conns if Ex->I and Ex->Ey exist 
 
 #------------------------------------------------------------------------------
-## (deprecated) E->I gains
+## (deprecated) E->I gains 
 cfg.EPVGain = 1.0
 cfg.ESOMGain = 1.0
 
@@ -183,17 +331,15 @@ cfg.SOMSOMGain = None #0.75
 
 #------------------------------------------------------------------------------
 ## I->E/I layer weights (L2/3+4, L5, L6)
-cfg.IEweights = [0.8, 0.8, 1.0]
-cfg.IIweights = [1.2, 1.0, 1.0]
+cfg.IEweights = [1.0, 1.0, 1.0]
+cfg.IIweights = [1.0, 1.0, 1.0]
 
 cfg.IPTGain = 1.0
 cfg.IFullGain = 1.0  # deprecated
-
 #------------------------------------------------------------------------------
 # Subcellular distribution
 #------------------------------------------------------------------------------
 cfg.addSubConn = 1
-
 #------------------------------------------------------------------------------
 # Long range inputs
 #------------------------------------------------------------------------------
@@ -204,127 +350,50 @@ cfg.delayLong = 5.0  # (ms)
 factor = 1
 cfg.weightLong = {'TPO': 0.5*factor, 'TVL': 0.5*factor, 'S1': 0.5*factor, 'S2': 0.5*factor, 'cM1': 0.5*factor, 'M2': 0.5*factor, 'OC': 0.5*factor}  # corresponds to unitary connection somatic EPSP (mV)
 cfg.startLong = 0  # start at 0 ms
-cfg.ratesLong = {'TPO': [0,5], 'TVL': [0,5], 'S1': [0,5], 'S2': [0,5], 'cM1': [0,5], 'M2': [0,5], 'OC': [0,5]}
+cfg.numSampledCellsPerLayer = None
+
+LongRangeQuiet = [0, 2.5]
+TVLquiet = [0, 2.5] 
+TVLmovement = [0, 10]  # TVL firing rate (Hz)
+
+TVLRates = TVLquiet if cfg.SimulateBaseline else TVLmovement
+
+cfg.ratesLong = {'TPO': [0, 5], 'TVL': TVLRates, 'S1': [0, 5], 'S2': [0, 5], 'cM1': LongRangeQuiet, 'M2': LongRangeQuiet, 'OC': [0,5]}
 
 ## input pulses
-cfg.addPulses = 1
-cfg.pulse = {'pop': 'None', 'start': 1000, 'end': 1200, 'rate': 20, 'noise': 0.8}
+cfg.addPulses = False
+cfg.pulse = {'pop': 'None', 'start': 1000, 'end': 1100, 'rate': 20, 'noise': 0.8}
 cfg.pulse2 = {'pop': 'None', 'start': 1000, 'end': 1200, 'rate': 20, 'noise': 0.5, 'duration': None}
 
-
 #------------------------------------------------------------------------------
-# Current inputs
+# Current inputs 
 #------------------------------------------------------------------------------
 cfg.addIClamp = 0
 
 cfg.IClamp1 = {'pop': 'IT5B', 'sec': 'soma', 'loc': 0.5, 'start': 0, 'dur': 1000, 'amp': 0.50}
 
-
 #------------------------------------------------------------------------------
-# NetStim inputs
+# NetStim inputs 
 #------------------------------------------------------------------------------
 cfg.addNetStim = 0
 
- 			   ## pop, sec, loc, synMech, start, interval, noise, number, weight, delay
+ 			   ## pop, sec, loc, synMech, start, interval, noise, number, weight, delay 
 # cfg.NetStim1 = {'pop': 'IT2', 'sec': 'soma', 'loc': 0.5, 'synMech': ['AMPA','NMDA'], 'synMechWeightFactor': cfg.synWeightFractionEE,
 # 				'start': 500, 'interval': 50.0, 'noise': 0.2, 'number': 1000.0/50.0, 'weight': 10.0, 'delay': 1}
 cfg.NetStim1 = {'pop': 'IT2', 'ynorm':[0,1], 'sec': 'soma', 'loc': 0.5, 'synMech': ['AMPA'], 'synMechWeightFactor': [1.0],
 				'start': 500, 'interval': 1000.0/60.0, 'noise': 0.0, 'number': 60.0, 'weight': 30.0, 'delay': 0}
 
 #------------------------------------------------------------------------------
-# In Vivo m1 sampled neurons & spikes
-#------------------------------------------------------------------------------
-import pandas as pd
-import numpy as np
-from pathlib import Path
-def load_epoched_spikes(path, region):
-	import json
-	spikes = pd.read_csv(path / f'{region}_epoched_spikes.csv')
-	with open(path / f'{region}_epoched_spikes_attrs.json', 'r') as jsonfile:
-		attrs = json.load(jsonfile)
-
-	# Convert lists back to numpy arrays only if they are lists
-	for key, value in attrs.items():
-		if isinstance(value, list):
-			spikes.attrs[key] = np.array(value)
-		else:
-			spikes.attrs[key] = value
-
-	return spikes
-
-
-m1_spikes = load_epoched_spikes(Path(cfg.workingDir+'/data/spikingData'), 'm1')
-norm_sampled_depths = m1_spikes.attrs['cell_depths']/cfg.sizeY
-norm_sampled_depths[norm_sampled_depths>=1] = 0.99
-
-cfg.norm_layers = {'1': [0.0, 0.1], '2': [0.1,0.29], '4': [0.29,0.37], '5A': [0.37,0.47], '5B': [0.47,0.8], '6': [0.8, 1.0]}
-
-cfg.numSampledCellsPerLayer = [len(norm_sampled_depths[(norm_sampled_depths>=cfg.norm_layers[i][0])
-													   & (norm_sampled_depths<cfg.norm_layers[i][1])]) for i in cfg.norm_layers.keys()]
-
-#------------------------------------------------------------------------------
-# In Vivo thalamic inputs
+# In Vivo m1 and thalamus sampled neurons & spikes
 #------------------------------------------------------------------------------
 
 if cfg.addInVivoThalamus:
-	thalamus_spikes = load_epoched_spikes(Path(cfg.workingDir+'/data/spikingData'), 'th')
-	cfg.Trial = int( max(np.unique(thalamus_spikes['trial']))/2. ) # Pick the half trial as inputs
+	baselineSpks, movementAndPostSpks, M1sampledCells, foldersName = defs.loadThalSpikes(cwd, cfg, skipEmpty=False)
 
-	preToneTime = abs(thalamus_spikes.attrs['trial_window'][0])*1000
-	postToneTime = abs(thalamus_spikes.attrs['trial_window'][1])*1000
+	trimmedBaseline = defs.trimTVLSpikes(baselineSpks, cfg)
+	trimmedMovement = defs.trimTVLSpikes(movementAndPostSpks, cfg)
 
-	# cfg.transient = thalamus_spikes.attrs['margin']*1000
-	# cfg.preTone = abs(thalamus_spikes.attrs['trial_window'][0])*1000-cfg.transient
-	# cfg.postTone = thalamus_spikes.attrs['trial_window'][1]*1000-cfg.transient
-	# cfg.duration = 2*cfg.transient + cfg.preTone + cfg.postTone
-
-	cells = np.unique(thalamus_spikes['cell_id'])
-	maskTrial = np.array(thalamus_spikes['trial'])==cfg.Trial
-	maskBeforeUnlock = np.array(thalamus_spikes['stage'])==0
-	maskUnlock = np.array(thalamus_spikes['stage'])==1
-	maskToneOn = np.array(thalamus_spikes['stage'])==2
-	maskToneOff = np.array(thalamus_spikes['stage'])==3
-
-	thalamus_spikesBeforeUnlock = thalamus_spikes[maskTrial*maskBeforeUnlock]
-	thalamus_spikesmaskUnlock = thalamus_spikes[maskTrial*maskUnlock]
-	thalamus_spikesmaskToneOn = thalamus_spikes[maskTrial*maskToneOn]
-	thalamus_spikesmaskToneOff = thalamus_spikes[maskTrial*maskToneOff]
-
-	MarginTime = thalamus_spikesBeforeUnlock.iloc[0]['spike_time']
-	UnlockTime = thalamus_spikesmaskUnlock.iloc[0]['spike_time']
-	ToneOnTime = thalamus_spikesmaskToneOn.iloc[0]['spike_time']
-	ToneOffTime = thalamus_spikesmaskToneOff.iloc[0]['spike_time']
-
-	cfg.spikeTimesInVivo = [thalamus_spikes[maskTrial * (np.array(thalamus_spikes['cell_id'])==i)]['spike_time'].values.tolist()-UnlockTime for i in cells]
-
-	# cfg.preTone, cfg.postTone
-
-	for idx in range(len(cfg.spikeTimesInVivo)):
-		spikes = cfg.spikeTimesInVivo[idx]*1000.
-		cfg.spikeTimesInVivo[idx] = list(spikes[(spikes>=-cfg.preTone)*(spikes<=cfg.postTone)]+cfg.preTone)
-
-	cfg.weightThalamicSpikes = 1
-
-#------------------------------------------------------------------------------
-# Analysis and plotting
-#------------------------------------------------------------------------------
-with open(cfg.workingDir+'/cells/popColors.pkl', 'rb') as fileObj: popColors = pickle.load(fileObj)['popColors']
-timeRange = [cfg.transient/2., cfg.duration]
-cfg.analysis['plotRaster'] = {'include': allpops, 'orderBy': ['pop', 'y'], 'timeRange': timeRange, 'saveFig': True, 'showFig': False, 'popRates': True, 'orderInverse': True, 'popColors': popColors, 'figSize': (12,10), 'lw': 0.3, 'markerSize':3, 'marker': '.', 'dpi': 300}
-
-
-cfg.analysis['plotSpikeHist'] = {'include': ['IT2','IT4','IT5A','IT5B','PT5B','IT6','CT6'], 'timeRange': timeRange, 'yaxis':'rate', 'binSize':5, 'graphType':'bar',
- 								'saveFig': True, 'showFig': False, 'popColors': popColors, 'figSize': (10,4), 'dpi': 300}
-
-cfg.analysis['plotLFP'] = {'plots': ['spectrogram'], 'figSize': (6,10), 'timeRange': timeRange, 'NFFT': 256*20, 'noverlap': 128*20, 'nperseg': 132*20,
-							'saveFig': True, 'showFig':False}
-
-
-cfg.analysis['plotTraces'] = {'include': cfg.recordCells, 'timeRange': timeRange, 'overlay': True, 'oneFigPer': 'trace', 'figSize': (10,4), 'saveFig': True, 'showFig': False}
-
-#cfg.analysis['plotShape'] = {'includePre': ['all'], 'includePost': [('PT5B',100)], 'cvar':'numSyns','saveFig': True, 'showFig': False, 'includeAxon': False}
-#cfg.analysis['plotConn'] = {'include': ['allCells']}
-# cfg.analysis['calculateDisynaptic'] = True
-
-# cfg.analysis['plotConn'] = {'includePre': allpops, 'includePost': allpops, 'feature': 'strength', 'figSize': (10,10), 'groupBy': 'pop', \
-#  						'graphType': 'bar', 'synOrConn': 'conn', 'synMech': None, 'saveData': None, 'saveFig': 1, 'showFig': 0}
+	cfg.numSampledCellsPerLayer = defs.average_dict_entries(M1sampledCells)
+	cfg.spikeTimesInVivo = trimmedBaseline if cfg.SimulateBaseline else trimmedMovement
+	del baselineSpks, movementAndPostSpks, trimmedBaseline, trimmedMovement
+	gc.collect()

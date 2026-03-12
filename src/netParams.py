@@ -1,3 +1,4 @@
+
 """
 netParams.py 
 
@@ -8,385 +9,261 @@ Contributors: salvadordura@gmail.com
 
 from netpyne import specs
 import pickle, json
+import defs
+from pathlib import Path
 from cfg import cfg
 
+
 cfg.update()
+if cfg._batchtk_path_pointer is not None:
+    cfg.saveFolder = cfg._batchtk_path_pointer
+    cfg.simLabel = cfg._batchtk_label_pointer
 
-netParams = specs.NetParams()  # object of class NetParams to store the network parameters
-netParams.version = 104
+cwd = str(Path.cwd())
+netParams = specs.NetParams()   # object of class NetParams to store the network parameters
 
-try:
-    from __main__ import cfg  # import SimConfig object with params from parent module
-except:
-    from cfg import cfg
+netParams.version = 103
 
-# ------------------------------------------------------------------------------
+
+#------------------------------------------------------------------------------
 #
 # NETWORK PARAMETERS
 #
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # General network parameters
-# ------------------------------------------------------------------------------
-netParams.scale = cfg.scale  # Scale factor for number of cells
-netParams.sizeX = cfg.sizeX  # x-dimension (horizontal length) size in um
-netParams.sizeY = cfg.sizeY  # y-dimension (vertical height or cortical depth) size in um
-netParams.sizeZ = cfg.sizeZ  # z-dimension (horizontal depth) size in um
-netParams.shape = 'cylinder'  # cylindrical (column-like) volume
+#------------------------------------------------------------------------------
+netParams.scale = cfg.scale # Scale factor for number of cells
+netParams.sizeX = cfg.sizeX # x-dimension (horizontal length) size in um
+netParams.sizeY = cfg.sizeY # y-dimension (vertical height or cortical depth) size in um
+netParams.sizeZ = cfg.sizeZ # z-dimension (horizontal depth) size in um
+netParams.shape = 'cylinder' # cylindrical (column-like) volume
 
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # General connectivity parameters
-# ------------------------------------------------------------------------------
-netParams.scaleConnWeight = 1.0  # Connection weight scale factor (default if no model specified)
-netParams.scaleConnWeightModels = {'HH_reduced': 1.0, 'HH_full': 1.0}  # scale conn weight factor for each cell model
-netParams.scaleConnWeightNetStims = 1.0  # 0.5  # scale conn weight factor for NetStims
-netParams.defaultThreshold = 0.0  # spike threshold, 10 mV is NetCon default, lower it for all cells
-netParams.defaultDelay = 2.0  # default conn delay (ms)
-netParams.propVelocity = 500.0  # propagation velocity (um/ms)
+#------------------------------------------------------------------------------
+netParams.scaleConnWeight = 1.0 # Connection weight scale factor (default if no model specified)
+netParams.scaleConnWeightModels = {'HH_reduced': 1.0, 'HH_full': 1.0} #scale conn weight factor for each cell model
+netParams.scaleConnWeightNetStims = 1.0 #0.5  # scale conn weight factor for NetStims
+netParams.defaultThreshold = 0.0 # spike threshold, 10 mV is NetCon default, lower it for all cells
+netParams.defaultDelay = 2.0 # default conn delay (ms)
+netParams.propVelocity = 500.0 # propagation velocity (um/ms)
 netParams.probLambda = 100.0  # length constant (lambda) for connection probability decay (um)
 netParams.defineCellShapes = True  # convert stylized geoms to 3d points
 
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # Cell parameters
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 cellModels = ['HH_reduced', 'HH_full']
 excTypes = ['IT', 'CT', 'PT']
 inhTypes = ['PV', 'SOM', 'VIP', 'NGF']
 
-layer = {'1': [0.0, 0.1], '2': [0.1, 0.29], '4': [0.29, 0.37], '5A': [0.37, 0.47], '24': [0.1, 0.37], '5B': [0.47, 0.8],
-         '6': [0.8, 1.0],
-         'longTPO': [2.0, 2.1], 'longTVL': [2.1, 2.2], 'longS1': [2.2, 2.3], 'longS2': [2.3, 2.4],
-         'longcM1': [2.4, 2.5], 'longM2': [2.5, 2.6], 'longOC': [2.6, 2.7]}  # normalized layer boundaries
+netParams.correctBorder = {'threshold': [cfg.correctBorderThreshold, cfg.correctBorderThreshold, cfg.correctBorderThreshold], 
+                        'yborders': [cfg.layer['2'][0], cfg.layer['5A'][0], cfg.layer['6'][0], cfg.layer['6'][1]]}  # correct conn border effect
 
-netParams.correctBorder = {
-    'threshold': [cfg.correctBorderThreshold, cfg.correctBorderThreshold, cfg.correctBorderThreshold],
-    'yborders': [layer['2'][0], layer['5A'][0], layer['6'][0], layer['6'][1]]}  # correct conn border effect
-
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 ## Load cell rules previously saved using netpyne format
 cellParamLabels = ['IT2_reduced', 'IT4_reduced', 'IT5A_reduced', 'IT5B_reduced', 'PT5B_reduced',
-                   'IT6_reduced', 'CT6_reduced', 'SOM_reduced',
-                   'IT5A_full']  # 'PV_reduced', 'VIP_reduced', 'NGF_reduced','PT5B_full'] #  # list of cell rules to load from file
-loadCellParams = cellParamLabels
-saveCellParams = False  # True
+    'IT6_reduced', 'CT6_reduced', 'SOM_reduced', 'IT5A_full', 'PV_reduced', 'VIP_reduced', 'NGF_reduced'] # , 'PV_reduced', 'VIP_reduced', 'NGF_reduced','PT5B_full'  # list of cell rules to load from file
+# I always need to load it since it throws an error with the other neuron models otherwise
+if ['PT5B_full'] not in cellParamLabels and cfg.pt5b_variant == "tim":
+    cellParamLabels += ['PT5B_full']
+# loadCellParams = []#cellParamLabels
+saveCellParams = False
 
-for ruleLabel in loadCellParams:
-    netParams.loadCellParamsRule(label=ruleLabel, fileName=cfg.workingDir + '/cells/' + ruleLabel + '_cellParams.pkl')
+# cellParamLabels = []
 
-# ------------------------------------------------------------------------------
-# Specification of cell rules not previously loaded
-# Includes importing from hoc template or python class, and setting additional params
+from pathlib import Path
+import yaml
+from m1_model.cells.registry import get_enabled_cells
+from m1_model.adapters.netpyne_import import add_cells_via_import
 
-# ------------------------------------------------------------------------------
-# Reduced cell model params (6-comp)
-reducedCells = {  # layer and cell type for reduced cell models
-    'IT2_reduced': {'layer': '2', 'cname': 'CSTR6', 'carg': 'BS1578'},
-    'IT4_reduced': {'layer': '4', 'cname': 'CSTR6', 'carg': 'BS1578'},
-    'IT5A_reduced': {'layer': '5A', 'cname': 'CSTR6', 'carg': 'BS1579'},
-    'IT5B_reduced': {'layer': '5B', 'cname': 'CSTR6', 'carg': 'BS1579'},
-    'PT5B_reduced': {'layer': '5B', 'cname': 'SPI6', 'carg': None},
-    'IT6_reduced': {'layer': '6', 'cname': 'CSTR6', 'carg': 'BS1579'},
-    'CT6_reduced': {'layer': '6', 'cname': 'CSTR6', 'carg': 'BS1578'}}
+# --- robust module directory discovery (works whether __file__ is defined or not) ---
+import inspect
 
-reducedSecList = {  # section Lists for reduced cell model
-    'alldend': ['Adend1', 'Adend2', 'Adend3', 'Bdend'],
-    'spiny': ['Adend1', 'Adend2', 'Adend3', 'Bdend'],
-    'apicdend': ['Adend1', 'Adend2', 'Adend3'],
-    'perisom': ['soma']}
+def _module_dir() -> Path:
+    g = globals()
+    # Normal case
+    if "__file__" in g:
+        return Path(g["__file__"]).resolve().parent
+    # When executed via importlib loaders without __file__
+    spec = g.get("__spec__")
+    if spec is not None and getattr(spec, "origin", None):
+        return Path(spec.origin).resolve().parent
+    # Fallback (rare): use inspect; last resort: CWD
+    try:
+        return Path(inspect.getsourcefile(lambda: None)).resolve().parent  # type: ignore[arg-type]
+    except Exception:
+        return Path.cwd()
 
-for label, p in reducedCells.items():  # create cell rules that were not loaded
-    if label not in loadCellParams:
-        cellRule = netParams.importCellParams(label=label, conds={'cellType': label[0:2], 'cellModel': 'HH_reduced',
-                                                                  'ynorm': layer[p['layer']]},
-                                              fileName=cfg.workingDir + '/cells/' + p['cname'] + '.py',
-                                              cellName=p['cname'],
-                                              cellArgs={'params': p['carg']} if p['carg'] else None)
-        dendL = (layer[p['layer']][0] + (
-                    layer[p['layer']][1] - layer[p['layer']][0]) / 2.0) * cfg.sizeY  # adapt dend L based on layer
-        for secName in ['Adend1', 'Adend2', 'Adend3', 'Bdend']: cellRule['secs'][secName]['geom'][
-            'L'] = dendL / 3.0  # update dend L
-        for k, v in reducedSecList.items(): cellRule['secLists'][k] = v  # add secLists
-        netParams.addCellParamsWeightNorm(label, cfg.workingDir + '/conn/' + label + '_weightNorm.pkl',
-                                          threshold=cfg.weightNormThreshold)  # add weightNorm
+MODULE_DIR = _module_dir()     # this is your old sim/ or new src/ folder
+PROJECT_ROOT = MODULE_DIR.parent
 
-        # set 3d points
-        offset, prevL = 0, 0
-        somaL = netParams.cellParams[label]['secs']['soma']['geom']['L']
-        for secName, sec in netParams.cellParams[label]['secs'].items():
-            sec['geom']['pt3d'] = []
-            if secName in ['soma', 'Adend1', 'Adend2', 'Adend3']:  # set 3d geom of soma and Adends
-                sec['geom']['pt3d'].append([offset + 0, prevL, 0, sec['geom']['diam']])
-                prevL = float(prevL + sec['geom']['L'])
-                sec['geom']['pt3d'].append([offset + 0, prevL, 0, sec['geom']['diam']])
-            if secName in ['Bdend']:  # set 3d geom of Bdend
-                sec['geom']['pt3d'].append([offset + 0, somaL, 0, sec['geom']['diam']])
-                sec['geom']['pt3d'].append([offset + sec['geom']['L'], somaL, 0, sec['geom']['diam']])
-            if secName in ['axon']:  # set 3d geom of axon
-                sec['geom']['pt3d'].append([offset + 0, 0, 0, sec['geom']['diam']])
-                sec['geom']['pt3d'].append([offset + 0, -sec['geom']['L'], 0, sec['geom']['diam']])
+def resolve_load_labels(project_root: Path, labels):
+    cells_dir = project_root / "cells"
+    # Load only those that have a corresponding PKL on disk
+    return {
+        lbl for lbl in labels
+        if (cells_dir / f"{lbl}_cellParams.pkl").exists()
+    }
 
-        if saveCellParams: netParams.saveCellParamsRule(label=label,
-                                                        fileName=cfg.workingDir + '/cells/' + label + '_cellParams.pkl')
+class Ctx:
+    sim_dir = MODULE_DIR
+    project_root = PROJECT_ROOT
+    cfg = cfg
+    loadCellParams = resolve_load_labels(project_root, cellParamLabels)
 
-# ------------------------------------------------------------------------------
-## PT5B full cell model params (700+ comps)
-if 'PT5B_full' not in loadCellParams:
-    ihMod2str = {'harnett': 1, 'kole': 2, 'migliore': 3}
-    cellRule = netParams.importCellParams(label='PT5B_full', conds={'cellType': 'PT', 'cellModel': 'HH_full'},
-                                          fileName=cfg.workingDir + '/cells/PTcell.hoc', cellName='PTcell',
-                                          cellArgs=[ihMod2str[cfg.ihModel], cfg.ihSlope], somaAtOrigin=True)
-    nonSpiny = ['apic_0', 'apic_1']
-    netParams.addCellParamsSecList(label='PT5B_full', secListName='perisom',
-                                   somaDist=[0, 50])  # sections within 50 um of soma
-    netParams.addCellParamsSecList(label='PT5B_full', secListName='below_soma',
-                                   somaDistY=[-600, 0])  # sections within 0-300 um of soma
-    for sec in nonSpiny: cellRule['secLists']['perisom'].remove(sec)
-    cellRule['secLists']['alldend'] = [sec for sec in cellRule.secs if ('dend' in sec or 'apic' in sec)]  # basal+apical
-    cellRule['secLists']['apicdend'] = [sec for sec in cellRule.secs if ('apic' in sec)]  # apical
-    cellRule['secLists']['spiny'] = [sec for sec in cellRule['secLists']['alldend'] if sec not in nonSpiny]
-    # Adapt ih params based on cfg param
-    for secName in cellRule['secs']:
-        for mechName, mech in cellRule['secs'][secName]['mechs'].items():
-            if mechName in ['ih', 'h', 'h15', 'hd']:
-                mech['gbar'] = [g * cfg.ihGbar for g in mech['gbar']] if isinstance(mech['gbar'], list) else mech[
-                                                                                                                 'gbar'] * cfg.ihGbar
-                if cfg.ihModel == 'migliore':
-                    mech['clk'] = cfg.ihlkc  # migliore's shunt current factor
-                    mech['elk'] = cfg.ihlke  # migliore's shunt current reversal potential
-                if secName.startswith('dend'):
-                    mech['gbar'] *= cfg.ihGbarBasal  # modify ih conductance in soma+basal dendrites
-                    mech['clk'] *= cfg.ihlkcBasal  # modify ih conductance in soma+basal dendrites
-                if secName in cellRule['secLists']['below_soma']:  # secName.startswith('dend'):
-                    mech['clk'] *= cfg.ihlkcBelowSoma  # modify ih conductance in soma+basal dendrites
-    # Reduce dend Na to avoid dend spikes (compensate properties by modifying axon params)
-    for secName in cellRule['secLists']['alldend']:
-        cellRule['secs'][secName]['mechs']['nax']['gbar'] = 0.0153130368342 * cfg.dendNa  # 0.25
-    cellRule['secs']['soma']['mechs']['nax']['gbar'] = 0.0153130368342 * cfg.somaNa
-    cellRule['secs']['axon']['mechs']['nax']['gbar'] = 0.0153130368342 * cfg.axonNa  # 11
-    cellRule['secs']['axon']['geom']['Ra'] = 137.494564931 * cfg.axonRa  # 0.005
-    # Remove Na (TTX)
-    if cfg.removeNa:
-        for secName in cellRule['secs']: cellRule['secs'][secName]['mechs']['nax']['gbar'] = 0.0
-    netParams.addCellParamsWeightNorm('PT5B_full', cfg.workingDir + '/conn/PT5B_full_weightNorm.pkl',
-                                      threshold=cfg.weightNormThreshold)  # load weight norm
-    if saveCellParams: netParams.saveCellParamsRule(label='PT5B_full',
-                                                    fileName=cfg.workingDir + '/cells/PT5B_full_cellParams.pkl')
+cfg_path = PROJECT_ROOT / "config" / "cells.yml"
+cell_cfg = yaml.safe_load(open(cfg_path)) if cfg_path.exists() else {}
 
-# ------------------------------------------------------------------------------
-## IT5A full cell model params (700+ comps)
-if 'IT5A_full' not in loadCellParams:
-    cellRule = netParams.importCellParams(label='IT5A_full',
-                                          conds={'cellType': 'IT', 'cellModel': 'HH_full', 'ynorm': layer['5A']},
-                                          fileName=cfg.workingDir + '/cells/ITcell.py', cellName='ITcell',
-                                          cellArgs={'params': 'BS1579'}, somaAtOrigin=True)
-    netParams.renameCellParamsSec(label='IT5A_full', oldSec='soma_0', newSec='soma')
-    netParams.addCellParamsWeightNorm('IT5A_full', cfg.workingDir + '/conn/IT_full_BS1579_weightNorm.pkl',
-                                      threshold=cfg.weightNormThreshold)  # add weightNorm before renaming soma_0
-    netParams.addCellParamsSecList(label='IT5A_full', secListName='perisom',
-                                   somaDist=[0, 50])  # sections within 50 um of soma
-    cellRule['secLists']['alldend'] = [sec for sec in cellRule.secs if ('dend' in sec or 'apic' in sec)]  # basal+apical
-    cellRule['secLists']['apicdend'] = [sec for sec in cellRule.secs if ('apic' in sec)]  # basal+apical
-    cellRule['secLists']['spiny'] = [sec for sec in cellRule['secLists']['alldend'] if sec not in ['apic_0', 'apic_1']]
-    if saveCellParams: netParams.saveCellParamsRule(label='IT5A_full',
-                                                    fileName=cfg.workingDir + '/cells/IT5A_full_cellParams.pkl')
+ctx = Ctx()
+cells = list(get_enabled_cells(cell_cfg or {}, ctx))
 
-# ------------------------------------------------------------------------------
-## IT5B full cell model params (700+ comps) - not used
-# if 'IT5B_full' not in loadCellParams:
-#   cellRule = netParams.importCellParams(label='IT5B_full', conds={'cellType': 'IT', 'cellModel': 'HH_full', 'ynorm': layer['5B']},
-#     fileName=cfg.workingDir+'/cells/ITcell.py', cellName='ITcell', cellArgs={'params': 'BS1579'}, somaAtOrigin=True)
-#   netParams.addCellParamsSecList(label='IT5B_full', secListName='perisom', somaDist=[0, 50])  # sections within 50 um of soma
-#   cellRule['secLists']['alldend'] = [sec for sec in cellRule.secs if ('dend' in sec or 'apic' in sec)] # basal+apical
-#   cellRule['secLists']['apicdend'] = [sec for sec in cellRule.secs if ('apic' in sec)] # basal+apical
-#   cellRule['secLists']['spiny'] = [sec for sec in cellRule['secLists']['alldend'] if sec not in ['apic_0', 'apic_1']]
-#   netParams.addCellParamsWeightNorm('IT5B_full', cfg.workingDir+'/conn/IT_full_BS1579_weightNorm.pkl')
-#   netParams.saveCellParamsRule(label='IT5B_full', fileName=cfg.workingDir+'/cells/IT5B_full_cellParams.pkl')
+add_cells_via_import(netParams, cells, ctx)
 
+# for lbl, rule in netParams.cellParams.items():
+#     print('-----------------------------')
+#     print(lbl)
+#     print(rule)
+#     print('-----------------------------')
+#     globs = rule.get('globals', {})
+#     bad = [k for k in globs if k.endswith('_catcb')]
+#     if bad:
+#         print('Offending globals in', lbl, ':', bad)
 
-# ------------------------------------------------------------------------------
-## PV cell params (3-comp)
-if 'PV_reduced' not in loadCellParams:
-    cellRule = netParams.importCellParams(label='PV_reduced', conds={'cellType': 'PV', 'cellModel': 'HH_reduced'},
-                                          fileName=cfg.workingDir + '/cells/FS3.hoc', cellName='FScell1',
-                                          cellInstance=True)
-    cellRule['secLists']['spiny'] = ['soma', 'dend']
-    netParams.addCellParamsWeightNorm('PV_reduced', cfg.workingDir + '/conn/PV_reduced_weightNorm.pkl',
-                                      threshold=cfg.weightNormThreshold)
-    # cellRule['secs']['soma']['weightNorm'][0] *= 1.5
-    if saveCellParams: netParams.saveCellParamsRule(label='PV_reduced',
-                                                    fileName=cfg.workingDir + '/cells/PV_reduced_cellParams.pkl')
+# Apply to all loaded/imported rules
+for lbl, r in netParams.cellParams.items():
+    defs.strip_range_like_globals(r)
 
-# ------------------------------------------------------------------------------
-## SOM cell params (3-comp)
-if 'SOM_reduced' not in loadCellParams:
-    cellRule = netParams.importCellParams(label='SOM_reduced', conds={'cellType': 'SOM', 'cellModel': 'HH_reduced'},
-                                          fileName=cfg.workingDir + '/cells/LTS3.hoc', cellName='LTScell1',
-                                          cellInstance=True)
-    cellRule['secLists']['spiny'] = ['soma', 'dend']
-    netParams.addCellParamsWeightNorm('SOM_reduced', cfg.workingDir + '/conn/SOM_reduced_weightNorm.pkl',
-                                      threshold=cfg.weightNormThreshold)
-    if saveCellParams: netParams.saveCellParamsRule(label='SOM_reduced',
-                                                    fileName=cfg.workingDir + '/cells/SOM_reduced_cellParams.pkl')
+# netParams.saveCellParamsRule(
+#     label="PT5B_full",
+#     fileName=str(PROJECT_ROOT / "cells" / "Na12HH16HH_TF_orig.json"),
+# )
 
-# ------------------------------------------------------------------------------
-## VIP cell params (5-comp)
-if 'VIP_reduced' not in loadCellParams:
-    cellRule = netParams.importCellParams(label='VIP_reduced', conds={'cellType': 'VIP', 'cellModel': 'HH_reduced'},
-                                          fileName=cfg.workingDir + '/cells/vipcr_cell.hoc',
-                                          cellName='VIPCRCell_EDITED', importSynMechs=True)
-    cellRule['secLists']['spiny'] = ['soma', 'rad1', 'rad2', 'ori1', 'ori2']
-    netParams.addCellParamsWeightNorm('VIP_reduced', cfg.workingDir + '/conn/VIP_reduced_weightNorm.pkl',
-                                      threshold=cfg.weightNormThreshold)
-    if saveCellParams: netParams.saveCellParamsRule(label='VIP_reduced',
-                                                    fileName=cfg.workingDir + '/cells/VIP_reduced_cellParams.pkl')
+from m1_model.utils.mutations import Mutation, apply_mutations
 
-# ------------------------------------------------------------------------------
-## NGF cell params (1-comp)
-if 'NGF_reduced' not in loadCellParams:
-    cellRule = netParams.importCellParams(label='NGF_reduced', conds={'cellType': 'NGF', 'cellModel': 'HH_reduced'},
-                                          fileName=cfg.workingDir + '/cells/ngf_cell.hoc', cellName='ngfcell',
-                                          importSynMechs=True)
-    cellRule['secLists']['spiny'] = ['soma', 'dend']
-    netParams.addCellParamsWeightNorm('NGF_reduced', cfg.workingDir + '/conn/NGF_reduced_weightNorm.pkl',
-                                      threshold=cfg.weightNormThreshold)
-    cellRule['secs']['soma']['weightNorm'][0] *= 1.5
-    cellRule['secs']['soma']['weightNorm'][0] *= 1.5
-    if saveCellParams: netParams.saveCellParamsRule(label='NGF_reduced',
-                                                    fileName=cfg.workingDir + '/cells/NGF_reduced_cellParams.pkl')
+def parse_cfg_mutations(cfg):
+    out = []
+    for m in getattr(cfg, "mutations", []):
+        out.append(Mutation(**m))  # dataclass validates keys
+    return out
 
-# ------------------------------------------------------------------------------
+if getattr(cfg, "mutations_enabled", True):
+    muts = parse_cfg_mutations(cfg)
+    report = apply_mutations(netParams, muts, dry_run=getattr(cfg, "mutations_dry_run", False))
+    # (optional) print a short summary
+    print({ "changed": sum(len(m["changed"]) for m in report["mutations"]), "errors": report["errors"] })
+
+# # print(netParams.cellParams['PT5B_full']['secs']['soma']['mechs']['nax']['gbar'])
+# print(netParams.cellParams['PT5B_full']['secs']['soma']['mechs']['na12']['Ra'])
+# print(netParams.cellParams['PT5B_full']['secs']['soma']['mechs']['na12mut']['Ra'])
+# # [print(i, netParams.cellParams['PT5B_full']['secs']['soma']['mechs']['na12'][i]) for i in netParams.cellParams['PT5B_full']['secs']['soma']['mechs']['na12'] ]
+# print(netParams.cellParams['PT5B_full']['secs']['soma']['mechs']['Ih'])
+# print(netParams.cellParams['PV_reduced']['secs']['soma'])
+# # # print(netParams.cellParams['PT5B_full']['secs']['axon_0']['mechs']['na12mut']['gbar'])
+# # # # print(netParams.cellParams.keys())
+# quit()
+
+if cfg.drugTreatment:
+    from m1_model.utils.drug_treatments import apply_cell_mech_drugs, apply_syn_drugs
+
+    # Intrinsic (per-cell) drug actions
+    changes_intr = apply_cell_mech_drugs(netParams, cfg.cell_drugs, dry_run=getattr(cfg, "drug_dry_run", False))
+    # Synaptic (global syn mechanism defs)
+    changes_syn  = apply_syn_drugs(netParams, cfg.syn_drugs, dry_run=getattr(cfg, "drug_dry_run", False))
+
+    # Optional: print a brief audit
+    if getattr(cfg, "verbose_drug_changes", False):
+        for line in changes_intr + changes_syn:
+            print("[DRUG]", line)
+
+if cfg.diversity:
+    for cellType in netParams.cellParams.keys():
+        for param in netParams.cellParams[cellType]['secs']['soma']['mechs']['pas']:
+            value = netParams.cellParams[cellType]['secs']['soma']['mechs']['pas'][param]
+            netParams.cellParams[cellType]['secs']['soma']['mechs']['pas'][param] = f'{value}*normal(1, {cfg.percentage})'
+
+#------------------------------------------------------------------------------
 # Population parameters
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 ## load densities
-with open(cfg.workingDir + '/cells/cellDensity.pkl', 'rb') as fileObj: density = pickle.load(fileObj)['density']
-density = {k: [x * cfg.scaleDensity for x in v] for k, v in density.items()}  # Scale densities
+with open('./cells/cellDensity.pkl', 'rb') as fileObj: density = pickle.load(fileObj)['density']
+density = {k: [x * cfg.scaleDensity for x in v] for k,v in density.items()} # Scale densities 
 
 ## Local populations
 ### Layer 1:
-netParams.popParams['NGF1'] = {'cellModel': 'HH_reduced', 'cellType': 'NGF', 'ynormRange': layer['1'],
-                               'density': density[('M1', 'nonVIP')][0]}
+netParams.popParams['NGF1']  =   {'cellModel': 'HH_reduced',         'cellType': 'NGF', 'ynormRange': cfg.layer['1'], 'density': density[('M1','nonVIP')][0]}
 
 ### Layer 2/3:
-netParams.popParams['IT2'] = {'cellModel': cfg.cellmod['IT2'], 'cellType': 'IT', 'ynormRange': layer['2'],
-                              'density': density[('M1', 'E')][1]}
-netParams.popParams['SOM2'] = {'cellModel': 'HH_reduced', 'cellType': 'SOM', 'ynormRange': layer['2'],
-                               'density': density[('M1', 'SOM')][1]}
-netParams.popParams['PV2'] = {'cellModel': 'HH_reduced', 'cellType': 'PV', 'ynormRange': layer['2'],
-                              'density': density[('M1', 'PV')][1]}
-netParams.popParams['VIP2'] = {'cellModel': 'HH_reduced', 'cellType': 'VIP', 'ynormRange': layer['2'],
-                               'density': density[('M1', 'VIP')][1]}
-netParams.popParams['NGF2'] = {'cellModel': 'HH_reduced', 'cellType': 'NGF', 'ynormRange': layer['2'],
-                               'density': density[('M1', 'nonVIP')][1]}
+netParams.popParams['IT2']  =   {'cellModel': cfg.cellmod['IT2'],  'cellType': 'IT', 'ynormRange': cfg.layer['2'], 'density': density[('M1','E')][1]}
+netParams.popParams['SOM2'] =   {'cellModel': 'HH_reduced',         'cellType': 'SOM','ynormRange': cfg.layer['2'], 'density': density[('M1','SOM')][1]}
+netParams.popParams['PV2']  =   {'cellModel': 'HH_reduced',         'cellType': 'PV', 'ynormRange': cfg.layer['2'], 'density': density[('M1','PV')][1]}
+netParams.popParams['VIP2']  =  {'cellModel': 'HH_reduced',        'cellType': 'VIP', 'ynormRange': cfg.layer['2'], 'density': density[('M1','VIP')][1]}
+netParams.popParams['NGF2']  =  {'cellModel': 'HH_reduced',         'cellType': 'NGF', 'ynormRange': cfg.layer['2'], 'density': density[('M1','nonVIP')][1]}
 
 ### Layer 4:
-netParams.popParams['IT4'] = {'cellModel': cfg.cellmod['IT4'], 'cellType': 'IT', 'ynormRange': layer['4'],
-                              'density': density[('M1', 'E')][2]}
-netParams.popParams['SOM4'] = {'cellModel': 'HH_reduced', 'cellType': 'SOM', 'ynormRange': layer['4'],
-                               'density': density[('M1', 'SOM')][2]}
-netParams.popParams['PV4'] = {'cellModel': 'HH_reduced', 'cellType': 'PV', 'ynormRange': layer['4'],
-                              'density': density[('M1', 'PV')][2]}
-netParams.popParams['VIP4'] = {'cellModel': 'HH_reduced', 'cellType': 'VIP', 'ynormRange': layer['4'],
-                               'density': density[('M1', 'VIP')][2]}
-netParams.popParams['NGF4'] = {'cellModel': 'HH_reduced', 'cellType': 'NGF', 'ynormRange': layer['4'],
-                               'density': density[('M1', 'nonVIP')][2]}
+netParams.popParams['IT4']  =   {'cellModel': cfg.cellmod['IT4'],  'cellType': 'IT', 'ynormRange': cfg.layer['4'], 'density': density[('M1','E')][2]}
+netParams.popParams['SOM4'] =   {'cellModel': 'HH_reduced',         'cellType': 'SOM','ynormRange': cfg.layer['4'], 'density': density[('M1','SOM')][2]}
+netParams.popParams['PV4']  =   {'cellModel': 'HH_reduced',         'cellType': 'PV', 'ynormRange': cfg.layer['4'], 'density': density[('M1','PV')][2]}
+netParams.popParams['VIP4']  =  {'cellModel': 'HH_reduced',        'cellType': 'VIP', 'ynormRange': cfg.layer['4'], 'density': density[('M1','VIP')][2]}
+netParams.popParams['NGF4']  =  {'cellModel': 'HH_reduced',         'cellType': 'NGF', 'ynormRange': cfg.layer['4'], 'density': density[('M1','nonVIP')][2]}
 
 ### Layer 5A:
-netParams.popParams['IT5A'] = {'cellModel': cfg.cellmod['IT5A'], 'cellType': 'IT', 'ynormRange': layer['5A'],
-                               'density': density[('M1', 'E')][3]}
-netParams.popParams['SOM5A'] = {'cellModel': 'HH_reduced', 'cellType': 'SOM', 'ynormRange': layer['5A'],
-                                'density': density[('M1', 'SOM')][3]}
-netParams.popParams['PV5A'] = {'cellModel': 'HH_reduced', 'cellType': 'PV', 'ynormRange': layer['5A'],
-                               'density': density[('M1', 'PV')][3]}
-netParams.popParams['VIP5A'] = {'cellModel': 'HH_reduced', 'cellType': 'VIP', 'ynormRange': layer['5A'],
-                                'density': density[('M1', 'VIP')][3]}
-netParams.popParams['NGF5A'] = {'cellModel': 'HH_reduced', 'cellType': 'NGF', 'ynormRange': layer['5A'],
-                                'density': density[('M1', 'nonVIP')][3]}
+netParams.popParams['IT5A'] =   {'cellModel': cfg.cellmod['IT5A'], 'cellType': 'IT', 'ynormRange': cfg.layer['5A'], 'density': density[('M1','E')][3]}
+netParams.popParams['SOM5A'] =  {'cellModel': 'HH_reduced',         'cellType': 'SOM','ynormRange': cfg.layer['5A'], 'density': density[('M1','SOM')][3]}
+netParams.popParams['PV5A']  =  {'cellModel': 'HH_reduced',         'cellType': 'PV', 'ynormRange': cfg.layer['5A'], 'density': density[('M1','PV')][3]}
+netParams.popParams['VIP5A']  = {'cellModel': 'HH_reduced',         'cellType': 'VIP', 'ynormRange': cfg.layer['5A'], 'density': density[('M1','VIP')][3]}
+netParams.popParams['NGF5A']  = {'cellModel': 'HH_reduced',         'cellType': 'NGF', 'ynormRange': cfg.layer['5A'], 'density': density[('M1','nonVIP')][3]}
 
 ### Layer 5B:
-netParams.popParams['IT5B'] = {'cellModel': cfg.cellmod['IT5B'], 'cellType': 'IT', 'ynormRange': layer['5B'],
-                               'density': 0.5 * density[('M1', 'E')][4]}
-netParams.popParams['PT5B'] = {'cellModel': cfg.cellmod['PT5B'], 'cellType': 'PT', 'ynormRange': layer['5B'],
-                               'density': 0.5 * density[('M1', 'E')][4]}
-netParams.popParams['SOM5B'] = {'cellModel': 'HH_reduced', 'cellType': 'SOM', 'ynormRange': layer['5B'],
-                                'density': density[('M1', 'SOM')][4]}
-netParams.popParams['PV5B'] = {'cellModel': 'HH_reduced', 'cellType': 'PV', 'ynormRange': layer['5B'],
-                               'density': density[('M1', 'PV')][4]}
-netParams.popParams['VIP5B'] = {'cellModel': 'HH_reduced', 'cellType': 'VIP', 'ynormRange': layer['5B'],
-                                'density': density[('M1', 'VIP')][4]}
-netParams.popParams['NGF5B'] = {'cellModel': 'HH_reduced', 'cellType': 'NGF', 'ynormRange': layer['5B'],
-                                'density': density[('M1', 'nonVIP')][4]}
+netParams.popParams['IT5B'] =   {'cellModel': cfg.cellmod['IT5B'], 'cellType': 'IT', 'ynormRange': cfg.layer['5B'], 'density': 0.5*density[('M1','E')][4]}
+netParams.popParams['PT5B'] =   {'cellModel': cfg.cellmod['PT5B'], 'cellType': 'PT', 'ynormRange': cfg.layer['5B'], 'density': 0.5*density[('M1','E')][4]}
+netParams.popParams['SOM5B'] =  {'cellModel': 'HH_reduced',         'cellType': 'SOM','ynormRange': cfg.layer['5B'], 'density': density[('M1','SOM')][4]}
+netParams.popParams['PV5B']  =  {'cellModel': 'HH_reduced',         'cellType': 'PV', 'ynormRange': cfg.layer['5B'], 'density': density[('M1','PV')][4]}
+netParams.popParams['VIP5B']  = {'cellModel': 'HH_reduced',        'cellType': 'VIP', 'ynormRange': cfg.layer['5B'], 'density': density[('M1','VIP')][4]}
+netParams.popParams['NGF5B']  = {'cellModel': 'HH_reduced',         'cellType': 'NGF', 'ynormRange': cfg.layer['5B'], 'density': density[('M1','nonVIP')][4]}
 
 ### Layer 6:
-netParams.popParams['IT6'] = {'cellModel': cfg.cellmod['IT6'], 'cellType': 'IT', 'ynormRange': layer['6'],
-                              'density': 0.5 * density[('M1', 'E')][5]}
-netParams.popParams['CT6'] = {'cellModel': cfg.cellmod['CT6'], 'cellType': 'CT', 'ynormRange': layer['6'],
-                              'density': 0.5 * density[('M1', 'E')][5]}
-netParams.popParams['SOM6'] = {'cellModel': 'HH_reduced', 'cellType': 'SOM', 'ynormRange': layer['6'],
-                               'density': density[('M1', 'SOM')][5]}
-netParams.popParams['PV6'] = {'cellModel': 'HH_reduced', 'cellType': 'PV', 'ynormRange': layer['6'],
-                              'density': density[('M1', 'PV')][5]}
-netParams.popParams['VIP6'] = {'cellModel': 'HH_reduced', 'cellType': 'VIP', 'ynormRange': layer['6'],
-                               'density': density[('M1', 'VIP')][1]}
-netParams.popParams['NGF6'] = {'cellModel': 'HH_reduced', 'cellType': 'NGF', 'ynormRange': layer['6'],
-                               'density': density[('M1', 'nonVIP')][1]}
+netParams.popParams['IT6']  =   {'cellModel': cfg.cellmod['IT6'],  'cellType': 'IT', 'ynormRange': cfg.layer['6'],  'density': 0.5*density[('M1','E')][5]}
+netParams.popParams['CT6']  =   {'cellModel': cfg.cellmod['CT6'],  'cellType': 'CT', 'ynormRange': cfg.layer['6'],  'density': 0.5*density[('M1','E')][5]}
+netParams.popParams['SOM6'] =   {'cellModel': 'HH_reduced',         'cellType': 'SOM','ynormRange': cfg.layer['6'],  'density': density[('M1','SOM')][5]}
+netParams.popParams['PV6']  =   {'cellModel': 'HH_reduced',         'cellType': 'PV', 'ynormRange': cfg.layer['6'],  'density': density[('M1','PV')][5]}
+netParams.popParams['VIP6']  =  {'cellModel': 'HH_reduced',        'cellType': 'VIP', 'ynormRange': cfg.layer['6'], 'density': density[('M1','VIP')][1]}
+netParams.popParams['NGF6']  =  {'cellModel': 'HH_reduced',         'cellType': 'NGF', 'ynormRange': cfg.layer['6'], 'density': density[('M1','nonVIP')][1]}
 
 if cfg.singleCellPops:
     for pop in netParams.popParams.values(): pop['numCells'] = 1
 
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 ## Long-range input populations (VecStims)
 if cfg.addLongConn:
-    ## load experimentally based parameters for long range inputs
-    with open(cfg.workingDir + '/conn/conn_long.pkl', 'rb') as fileObj:
-        connLongData = pickle.load(fileObj)
-    # ratesLong = connLongData['rates']
+    connLongData = defs.addLongConnections(cwd, netParams, cfg)
 
-    numCells = cfg.numCellsLong
-    noise = cfg.noiseLong
-    start = cfg.startLong
-
-    longPops = ['TPO', 'TVL', 'S1', 'S2', 'cM1', 'M2', 'OC']
-    ## create populations with fixed
-    for longPop in longPops:
-        netParams.popParams[longPop] = {'cellModel': 'VecStim', 'numCells': numCells, 'rate': cfg.ratesLong[longPop],
-                                        'noise': noise, 'start': start, 'pulses': [],
-                                        'ynormRange': layer['long' + longPop]}
-        if isinstance(cfg.ratesLong[longPop], str):  # filename to load spikes from
-            spikesFile = cfg.ratesLong[longPop]
-            with open(spikesFile, 'r') as f: spks = json.load(f)
-            netParams.popParams[longPop].pop('rate')
-            netParams.popParams[longPop]['spkTimes'] = spks
-
-    if cfg.addInVivoThalamus:
-        netParams.popParams['ThalamusInVivo'] = {'cellModel': 'VecStim',
-                                                 'numCells': len(cfg.spikeTimesInVivo),
-                                                 'spkTimes': cfg.spikeTimesInVivo,
-                                                 'ynormRange': layer['long' + 'TVL']}
-
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # Synaptic mechanism parameters
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 netParams.synMechParams['NMDA'] = {'mod': 'MyExp2SynNMDABB', 'tau1NMDA': 15, 'tau2NMDA': 150, 'e': 0}
-netParams.synMechParams['AMPA'] = {'mod': 'MyExp2SynBB', 'tau1': 0.05, 'tau2': 5.3 * cfg.AMPATau2Factor, 'e': 0}
-netParams.synMechParams['GABAB'] = {'mod': 'MyExp2SynBB', 'tau1': 3.5, 'tau2': 260.9, 'e': -93}
-netParams.synMechParams['GABAA'] = {'mod': 'MyExp2SynBB', 'tau1': 0.07, 'tau2': 18.2, 'e': -80}
-netParams.synMechParams['GABAA_VIP'] = {'mod': 'MyExp2SynBB', 'tau1': 0.3, 'tau2': 6.4, 'e': -80}  # Pi et al 2013
-netParams.synMechParams['GABAASlow'] = {'mod': 'MyExp2SynBB', 'tau1': 2, 'tau2': 100, 'e': -80}
+netParams.synMechParams['AMPA'] = {'mod':'MyExp2SynBB', 'tau1': 0.05, 'tau2': 5.3*cfg.AMPATau2Factor, 'e': 0}
+netParams.synMechParams['GABAB'] = {'mod':'MyExp2SynBB', 'tau1': 3.5, 'tau2': 260.9, 'e': -93} 
+netParams.synMechParams['GABAA'] = {'mod':'MyExp2SynBB', 'tau1': 0.07, 'tau2': 18.2, 'e': -80}
+netParams.synMechParams['GABAA_VIP'] = {'mod':'MyExp2SynBB', 'tau1': 0.3, 'tau2': 6.4, 'e': -80}  # Pi et al 2013
+netParams.synMechParams['GABAASlow'] = {'mod': 'MyExp2SynBB','tau1': 2, 'tau2': 100, 'e': -80}
 netParams.synMechParams['GABAASlowSlow'] = {'mod': 'MyExp2SynBB', 'tau1': 200, 'tau2': 400, 'e': -80}
 
 ESynMech = ['AMPA', 'NMDA']
-SOMESynMech = ['GABAASlow', 'GABAB']
+SOMESynMech = ['GABAASlow','GABAB']
 SOMISynMech = ['GABAASlow']
 PVSynMech = ['GABAA']
 VIPSynMech = ['GABAA_VIP']
 NGFSynMech = ['GABAA', 'GABAB']
 
-# ------------------------------------------------------------------------------
+
+#------------------------------------------------------------------------------
 # Long range input pulses
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 if cfg.addPulses:
     for key in [k for k in dir(cfg) if k.startswith('pulse')]:
         params = getattr(cfg, key, None)
@@ -395,39 +272,37 @@ if cfg.addPulses:
             end = start + params['duration']
 
         if pop in netParams.popParams:
-            if 'pulses' not in netParams.popParams[pop]: netParams.popParams[pop]['pulses'] = {}
+            if 'pulses' not in netParams.popParams[pop]: netParams.popParams[pop]['pulses'] = {}    
             netParams.popParams[pop]['pulses'].append({'start': start, 'end': end, 'rate': rate, 'noise': noise})
 
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # Current inputs (IClamp)
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 if cfg.addIClamp:
     for key in [k for k in dir(cfg) if k.startswith('IClamp')]:
         params = getattr(cfg, key, None)
-        [pop, sec, loc, start, dur, amp] = [params[s] for s in ['pop', 'sec', 'loc', 'start', 'dur', 'amp']]
+        [pop,sec,loc,start,dur,amp] = [params[s] for s in ['pop','sec','loc','start','dur','amp']]
 
-        # cfg.analysis['plotTraces']['include'].append((pop,0))  # record that pop
+        #cfg.analysis['plotTraces']['include'].append((pop,0))  # record that pop
 
         # add stim source
         netParams.stimSourceParams[key] = {'type': 'IClamp', 'delay': start, 'dur': dur, 'amp': amp}
-
+        
         # connect stim source to target
-        netParams.stimTargetParams[key + '_' + pop] = {
-            'source': key,
+        netParams.stimTargetParams[key+'_'+pop] =  {
+            'source': key, 
             'conds': {'pop': pop},
-            'sec': sec,
+            'sec': sec, 
             'loc': loc}
 
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # NetStim inputs
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 if cfg.addNetStim:
     for key in [k for k in dir(cfg) if k.startswith('NetStim')]:
         params = getattr(cfg, key, None)
         [pop, ynorm, sec, loc, synMech, synMechWeightFactor, start, interval, noise, number, weight, delay] = \
-            [params[s] for s in
-             ['pop', 'ynorm', 'sec', 'loc', 'synMech', 'synMechWeightFactor', 'start', 'interval', 'noise', 'number',
-              'weight', 'delay']]
+        [params[s] for s in ['pop', 'ynorm', 'sec', 'loc', 'synMech', 'synMechWeightFactor', 'start', 'interval', 'noise', 'number', 'weight', 'delay']] 
 
         # cfg.analysis['plotTraces']['include'] = [(pop,0)]
 
@@ -439,86 +314,85 @@ if cfg.addNetStim:
             wfrac = [1.0]
 
         # add stim source
-        netParams.stimSourceParams[key] = {'type': 'NetStim', 'start': start, 'interval': interval, 'noise': noise,
-                                           'number': number}
+        netParams.stimSourceParams[key] = {'type': 'NetStim', 'start': start, 'interval': interval, 'noise': noise, 'number': number}
 
         # connect stim source to target
         # for i, syn in enumerate(synMech):
-        netParams.stimTargetParams[key + '_' + pop] = {
-            'source': key,
+        netParams.stimTargetParams[key+'_'+pop] =  {
+            'source': key, 
             'conds': {'pop': pop, 'ynorm': ynorm},
-            'sec': sec,
+            'sec': sec, 
             'loc': loc,
             'synMech': synMech,
             'weight': weight,
             'synMechWeightFactor': synMechWeightFactor,
             'delay': delay}
 
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # Local connectivity parameters
-# ------------------------------------------------------------------------------
-with open(cfg.workingDir + '/conn/conn.pkl', 'rb') as fileObj: connData = pickle.load(fileObj)
+#------------------------------------------------------------------------------
+with open('./conn/conn.pkl', 'rb') as fileObj: connData = pickle.load(fileObj)
 pmat = connData['pmat']
 wmat = connData['wmat']
 bins = connData['bins']
 
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 ## E -> E
 if cfg.addConn and cfg.EEGain > 0.0:
-    labelsConns = [('W+AS_norm', 'IT', 'L2/3,4'), ('W+AS_norm', 'IT', 'L5A,5B'),
+    labelsConns = [('W+AS_norm', 'IT', 'L2/3,4'), ('W+AS_norm', 'IT', 'L5A,5B'), 
                    ('W+AS_norm', 'PT', 'L5B'), ('W+AS_norm', 'IT', 'L6'), ('W+AS_norm', 'CT', 'L6')]
-    labelPostBins = [('W+AS', 'IT', 'L2/3,4'), ('W+AS', 'IT', 'L5A,5B'), ('W+AS', 'PT', 'L5B'),
-                     ('W+AS', 'IT', 'L6'), ('W+AS', 'CT', 'L6')]
+    labelPostBins = [('W+AS', 'IT', 'L2/3,4'), ('W+AS', 'IT', 'L5A,5B'), ('W+AS', 'PT', 'L5B'), 
+                    ('W+AS', 'IT', 'L6'), ('W+AS', 'CT', 'L6')]
     labelPreBins = ['W', 'AS', 'AS', 'W', 'W']
-    preTypes = [['IT'], ['IT'], ['IT', 'PT'], ['IT', 'CT'], ['IT', 'CT']]
-    postTypes = ['IT', 'IT', 'PT', 'IT', 'CT']
-    ESynMech = ['AMPA', 'NMDA']
+    preTypes = [['IT'], ['IT'], ['IT', 'PT'], ['IT','CT'], ['IT','CT']] 
+    postTypes = ['IT', 'IT', 'PT', 'IT','CT']
+    ESynMech = ['AMPA','NMDA']
 
-    for i, (label, preBinLabel, postBinLabel) in enumerate(zip(labelsConns, labelPreBins, labelPostBins)):
+    for i,(label, preBinLabel, postBinLabel) in enumerate(zip(labelsConns,labelPreBins, labelPostBins)):
         for ipre, preBin in enumerate(bins[preBinLabel]):
             for ipost, postBin in enumerate(bins[postBinLabel]):
                 for cellModel in cellModels:
-                    ruleLabel = 'EE_' + cellModel + '_' + str(i) + '_' + str(ipre) + '_' + str(ipost)
-                    netParams.connParams[ruleLabel] = {
-                        'preConds': {'cellType': preTypes[i], 'ynorm': list(preBin)},
+                    ruleLabel = 'EE_'+cellModel+'_'+str(i)+'_'+str(ipre)+'_'+str(ipost)
+                    netParams.connParams[ruleLabel] = { 
+                        'preConds': {'cellType': preTypes[i], 'ynorm': list(preBin)}, 
                         'postConds': {'cellModel': cellModel, 'cellType': postTypes[i], 'ynorm': list(postBin)},
                         'synMech': ESynMech,
-                        'probability': pmat[label][ipost, ipre],
-                        'weight': wmat[label][ipost, ipre] * cfg.EEGain / cfg.synsperconn[cellModel],
+                        'probability': pmat[label][ipost,ipre],
+                        'weight': wmat[label][ipost,ipre] * cfg.EEGain / cfg.synsperconn[cellModel], 
                         'synMechWeightFactor': cfg.synWeightFractionEE,
                         'delay': 'defaultDelay+dist_3D/propVelocity',
                         'synsPerConn': cfg.synsperconn[cellModel],
                         'sec': 'spiny'}
-
-# ------------------------------------------------------------------------------
+            
+#------------------------------------------------------------------------------
 ## E -> I
 if cfg.addConn and cfg.EIGain > 0.0:
     binsLabel = 'inh'
     preTypes = excTypes
     postTypes = inhTypes
-    ESynMech = ['AMPA', 'NMDA']
-    for i, postType in enumerate(postTypes):
+    ESynMech = ['AMPA','NMDA']
+    for i,postType in enumerate(postTypes):
         for ipre, preBin in enumerate(bins[binsLabel]):
             for ipost, postBin in enumerate(bins[binsLabel]):
-                ruleLabel = 'EI_' + str(i) + '_' + str(ipre) + '_' + str(ipost)
+                ruleLabel = 'EI_'+str(i)+'_'+str(ipre)+'_'+str(ipost)+'_'+str(postType)
                 netParams.connParams[ruleLabel] = {
                     'preConds': {'cellType': preTypes, 'ynorm': list(preBin)},
                     'postConds': {'cellType': postType, 'ynorm': list(postBin)},
                     'synMech': ESynMech,
-                    'probability': pmat[('E', postType)][ipost, ipre],
-                    'weight': wmat[('E', postType)][ipost, ipre],
+                    'probability': pmat[('E', postType)][ipost,ipre],
+                    'weight': wmat[('E', postType)][ipost,ipre] * cfg.EIGain * cfg.EICellTypeGain[postType],
                     'synMechWeightFactor': cfg.synWeightFractionEI,
                     'delay': 'defaultDelay+dist_3D/propVelocity',
-                    'sec': 'soma'}  # simple I cells used right now only have soma
+                    'sec': 'soma'} # simple I cells used right now only have soma
 
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 ## I -> E
 if cfg.addConn and cfg.IEGain > 0.0:
 
     binsLabel = 'inh'
     preTypes = inhTypes
-    synMechs = [PVSynMech, SOMESynMech, VIPSynMech, NGFSynMech]
-    weightFactors = [[1.0], cfg.synWeightFractionSOME, [1.0], cfg.synWeightFractionNGF]  # Update VIP and NGF syns!
+    synMechs = [PVSynMech, SOMESynMech, VIPSynMech, NGFSynMech] 
+    weightFactors = [[1.0], cfg.synWeightFractionSOME, [1.0], cfg.synWeightFractionNGF] # Update VIP and NGF syns! 
     secs = ['perisom', 'apicdend', 'apicdend', 'apicdend']
     postTypes = excTypes
     for ipreType, (preType, synMech, weightFactor, sec) in enumerate(zip(preTypes, synMechs, weightFactors, secs)):
@@ -526,34 +400,32 @@ if cfg.addConn and cfg.IEGain > 0.0:
             for ipreBin, preBin in enumerate(bins[binsLabel]):
                 for ipostBin, postBin in enumerate(bins[binsLabel]):
                     for cellModel in ['HH_reduced', 'HH_full']:
-                        ruleLabel = preType + '_' + postType + '_' + cellModel + '_' + str(ipreBin) + '_' + str(
-                            ipostBin)
+                        ruleLabel = preType+'_'+postType+'_'+cellModel+'_'+str(ipreBin)+'_'+str(ipostBin)
                         netParams.connParams[ruleLabel] = {
                             'preConds': {'cellType': preType, 'ynorm': list(preBin)},
                             'postConds': {'cellModel': cellModel, 'cellType': postType, 'ynorm': list(postBin)},
                             'synMech': synMech,
-                            'probability': '%f * exp(-dist_3D_border/probLambda)' % (
-                            pmat[(preType, 'E')][ipostBin, ipreBin]),
-                            'weight': cfg.IEweights[ipostBin] * cfg.IEGain / cfg.synsperconn[cellModel],
+                            'probability': '%f * exp(-dist_3D_border/probLambda)' % (pmat[(preType, 'E')][ipostBin,ipreBin]),
+                            'weight': cfg.IEweights[ipostBin] * cfg.IEGain/ cfg.synsperconn[cellModel],
                             'synMechWeightFactor': weightFactor,
                             'synsPerConn': cfg.synsperconn[cellModel],
                             'delay': 'defaultDelay+dist_3D/propVelocity',
-                            'sec': sec}  # simple I cells used right now only have soma
+                            'sec': sec} # simple I cells used right now only have soma
 
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 ## I -> I
 if cfg.addConn and cfg.IIGain > 0.0:
 
     binsLabel = 'inh'
     preTypes = inhTypes
-    synMechs = [PVSynMech, SOMESynMech, VIPSynMech, NGFSynMech]
+    synMechs =  [PVSynMech, SOMESynMech, VIPSynMech, NGFSynMech]   
     sec = 'perisom'
     postTypes = inhTypes
     for ipre, (preType, synMech) in enumerate(zip(preTypes, synMechs)):
         for ipost, postType in enumerate(postTypes):
             for iBin, bin in enumerate(bins[binsLabel]):
                 for cellModel in ['HH_reduced']:
-                    ruleLabel = preType + '_' + postType + '_' + str(iBin)
+                    ruleLabel = preType+'_'+postType+'_'+str(iBin)
                     netParams.connParams[ruleLabel] = {
                         'preConds': {'cellType': preType, 'ynorm': bin},
                         'postConds': {'cellModel': cellModel, 'cellType': postType, 'ynorm': bin},
@@ -562,11 +434,11 @@ if cfg.addConn and cfg.IIGain > 0.0:
                         'weight': cfg.IIweights[iBin] * cfg.IIGain / cfg.synsperconn[cellModel],
                         'synsPerConn': cfg.synsperconn[cellModel],
                         'delay': 'defaultDelay+dist_3D/propVelocity',
-                        'sec': sec}  # simple I cells used right now only have soma
+                        'sec': sec} # simple I cells used right now only have soma
 
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # Long-range  connectivity parameters
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 if cfg.addLongConn:
 
     # load load experimentally based parameters for long range inputs
@@ -582,159 +454,143 @@ if cfg.addLongConn:
     for longPop in longPops:
         for ct in cellTypes:
             for EorI in ['exc', 'inh']:
-                for i, (binRange, convergence) in enumerate(
-                        zip(binsLong[(longPop, ct)], cmatLong[(longPop, ct, EorI)])):
+                for i, (binRange, convergence) in enumerate(zip(binsLong[(longPop, ct)], cmatLong[(longPop, ct, EorI)])):
                     for cellModel in cellModels:
-                        ruleLabel = longPop + '_' + ct + '_' + EorI + '_' + cellModel + '_' + str(i)
-                        netParams.connParams[ruleLabel] = {
-                            'preConds': {'pop': longPop},
+                        ruleLabel = longPop+'_'+ct+'_'+EorI+'_'+cellModel+'_'+str(i)
+                        netParams.connParams[ruleLabel] = { 
+                            'preConds': {'pop': longPop}, 
                             'postConds': {'cellModel': cellModel, 'cellType': ct, 'ynorm': list(binRange)},
                             'synMech': syns[EorI],
                             'convergence': convergence,
-                            'weight': cfg.weightLong[longPop] / cfg.synsperconn[cellModel],
+                            'weight': cfg.weightLong[longPop] / cfg.synsperconn[cellModel], 
                             'synMechWeightFactor': cfg.synWeightFractionEE,
                             'delay': 'defaultDelay+dist_3D/propVelocity',
                             'synsPerConn': cfg.synsperconn[cellModel],
                             'sec': 'spiny'}
 
-    if cfg.addInVivoThalamus:
-        for ct in cellTypes:
-            for EorI in ['exc', 'inh']:
-                for i, (binRange, convergence) in enumerate(zip(binsLong[('TVL', ct)], cmatLong[('TVL', ct, EorI)])):
-                    for cellModel in cellModels:
-                        ruleLabel = 'ThalamusInVivo' + '_' + ct + '_' + EorI + '_' + cellModel + '_' + str(i)
-                        netParams.connParams[ruleLabel] = {
-                            'preConds': {'pop': 'ThalamusInVivo'},
-                            'postConds': {'cellModel': cellModel, 'cellType': ct, 'ynorm': list(binRange)},
-                            'synMech': syns[EorI],
-                            'convergence': convergence,
-                            'weight': cfg.weightLong['TVL'] / cfg.synsperconn[cellModel],
-                            'synMechWeightFactor': cfg.synWeightFractionEE,
-                            'delay': 'defaultDelay+dist_3D/propVelocity',
-                            'synsPerConn': cfg.synsperconn[cellModel],
-                            'sec': 'spiny'}
-
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 # Subcellular connectivity (synaptic distributions)
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------         
 if cfg.addSubConn:
-    with open(cfg.workingDir + '/conn/conn_dend_PT.json', 'r') as fileObj:
-        connDendPTData = json.load(fileObj)
-    with open(cfg.workingDir + '/conn/conn_dend_IT.json', 'r') as fileObj:
-        connDendITData = json.load(fileObj)
-
-    # ------------------------------------------------------------------------------
+    with open('./conn/conn_dend_PT.json', 'r') as fileObj: connDendPTData = json.load(fileObj)
+    with open('./conn/conn_dend_IT.json', 'r') as fileObj: connDendITData = json.load(fileObj)
+    
+    #------------------------------------------------------------------------------
     # L2/3,TVL,S2,cM1,M2 -> PT (Suter, 2015)
-    lenY = 30
+    lenY = 30 
     spacing = 50
-    gridY = range(0, -spacing * lenY, -spacing)
+    gridY = list(range(0, -spacing*lenY, -spacing))
     synDens, _, fixedSomaY = connDendPTData['synDens'], connDendPTData['gridY'], connDendPTData['fixedSomaY']
     for k in synDens.keys():
-        prePop, postType = k.split('_')  # eg. split 'M2_PT'
+        prePop,postType = k.split('_')  # eg. split 'M2_PT'
         if prePop == 'L2': prePop = 'IT2'  # include conns from layer 2/3 and 4
         netParams.subConnParams[k] = {
-            'preConds': {'pop': prePop},
-            'postConds': {'cellType': postType},
-            'sec': 'spiny',
-            'groupSynMechs': ESynMech,
-            'density': {'type': '1Dmap', 'gridX': None, 'gridY': gridY, 'gridValues': synDens[k],
-                        'fixedSomaY': fixedSomaY}}
+        'preConds': {'pop': prePop}, 
+        'postConds': {'cellType': postType},  
+        'sec': 'spiny',
+        'groupSynMechs': ESynMech, 
+        'density': {'type': '1Dmap', 'gridX': None, 'gridY': gridY, 'gridValues': synDens[k], 'fixedSomaY': fixedSomaY}} 
 
-        # ------------------------------------------------------------------------------
+    #------------------------------------------------------------------------------
     # TPO, TVL, M2, OC  -> E (L2/3, L5A, L5B, L6) (Hooks 2013)
     lenY = 26
     spacing = 50
-    gridY = range(0, -spacing * lenY, -spacing)
+    gridY = list(range(0, -spacing*lenY, -spacing))
     synDens, _, fixedSomaY = connDendITData['synDens'], connDendITData['gridY'], connDendITData['fixedSomaY']
     for k in synDens.keys():
-        prePop, post = k.split('_')  # eg. split 'M2_L2'
-        postCellTypes = ['IT', 'PT', 'CT'] if prePop in ['OC', 'TPO'] else ['IT', 'CT']  # only OC,TPO include PT cells
-        postyRange = list(layer[post.split('L')[1]])  # get layer yfrac range
-        if post == 'L2': postyRange[1] = layer['4'][1]  # apply L2 rule also to L4
+        prePop,post = k.split('_')  # eg. split 'M2_L2'
+        postCellTypes = ['IT','PT','CT'] if prePop in ['OC','TPO'] else ['IT','CT']  # only OC,TPO include PT cells
+        postyRange = list(cfg.layer[post.split('L')[1]]) # get layer yfrac range 
+        if post == 'L2': postyRange[1] = cfg.layer['4'][1]  # apply L2 rule also to L4 
         netParams.subConnParams[k] = {
-            'preConds': {'pop': prePop},
-            'postConds': {'ynorm': postyRange, 'cellType': postCellTypes},
-            'sec': 'spiny',
-            'groupSynMechs': ESynMech,
-            'density': {'type': '1Dmap', 'gridX': None, 'gridY': gridY, 'gridValues': synDens[k],
-                        'fixedSomaY': fixedSomaY}}
+        'preConds': {'pop': prePop}, 
+        'postConds': {'ynorm': postyRange , 'cellType': postCellTypes},  
+        'sec': 'spiny',
+        'groupSynMechs': ESynMech, 
+        'density': {'type': '1Dmap', 'gridX': None, 'gridY': gridY, 'gridValues': synDens[k], 'fixedSomaY': fixedSomaY}} 
 
-        # ------------------------------------------------------------------------------
+    #------------------------------------------------------------------------------
     # S1, S2, cM1 -> E IT/CT; no data, assume uniform over spiny
     netParams.subConnParams['S1,S2,cM1->IT,CT'] = {
-        'preConds': {'pop': ['S1', 'S2', 'cM1']},
-        'postConds': {'cellType': ['IT', 'CT']},
+        'preConds': {'pop': ['S1','S2','cM1']}, 
+        'postConds': {'cellType': ['IT','CT']},
         'sec': 'spiny',
-        'groupSynMechs': ESynMech,
-        'density': 'uniform'}
+        'groupSynMechs': ESynMech, 
+        'density': 'uniform'} 
 
-    # ------------------------------------------------------------------------------
+    #------------------------------------------------------------------------------
     # rest of local E->E (exclude IT2->PT); uniform distribution over spiny
     netParams.subConnParams['IT2->non-PT'] = {
-        'preConds': {'pop': ['IT2']},
-        'postConds': {'cellType': ['IT', 'CT']},
+        'preConds': {'pop': ['IT2']}, 
+        'postConds': {'cellType': ['IT','CT']},
         'sec': 'spiny',
-        'groupSynMechs': ESynMech,
-        'density': 'uniform'}
-
+        'groupSynMechs': ESynMech, 
+        'density': 'uniform'} 
+        
     netParams.subConnParams['non-IT2->E'] = {
-        'preConds': {'pop': ['IT4', 'IT5A', 'IT5B', 'PT5B', 'IT6', 'CT6']},
-        'postConds': {'cellType': ['IT', 'PT', 'CT']},
+        'preConds': {'pop': ['IT4','IT5A','IT5B','PT5B','IT6','CT6']}, 
+        'postConds': {'cellType': ['IT','PT','CT']},
         'sec': 'spiny',
-        'groupSynMechs': ESynMech,
-        'density': 'uniform'}
+        'groupSynMechs': ESynMech, 
+        'density': 'uniform'} 
 
-    # ------------------------------------------------------------------------------
+    #------------------------------------------------------------------------------
     # PV->E; perisomatic (no sCRACM)
     netParams.subConnParams['PV->E'] = {
-        'preConds': {'cellType': 'PV'},
-        'postConds': {'cellType': ['IT', 'CT', 'PT']},
-        'sec': 'perisom',
-        'density': 'uniform'}
+        'preConds': {'cellType': 'PV'}, 
+        'postConds': {'cellType': ['IT', 'CT', 'PT']},  
+        'sec': 'perisom', 
+        'density': 'uniform'} 
 
-    # ------------------------------------------------------------------------------
+    #------------------------------------------------------------------------------
     # SOM->E; apical dendrites (no sCRACM)
     netParams.subConnParams['SOM->E'] = {
-        'preConds': {'cellType': 'SOM'},
-        'postConds': {'cellType': ['IT', 'CT', 'PT']},
+        'preConds': {'cellType': 'SOM'}, 
+        'postConds': {'cellType': ['IT', 'CT', 'PT']},  
         'sec': 'apicdend',
         'groupSynMechs': SOMESynMech,
-        'density': 'uniform'}
+        'density': 'uniform'} 
 
-    # ------------------------------------------------------------------------------
+    #------------------------------------------------------------------------------
     # VIP->E; apical dendrites (no sCRACM)
     netParams.subConnParams['VIP->E'] = {
-        'preConds': {'cellType': 'VIP'},
-        'postConds': {'cellType': ['IT', 'CT', 'PT']},
+        'preConds': {'cellType': 'VIP'}, 
+        'postConds': {'cellType': ['IT', 'CT', 'PT']},  
         'sec': 'apicdend',
         'groupSynMechs': VIPSynMech,
-        'density': 'uniform'}
+        'density': 'uniform'} 
 
-    # ------------------------------------------------------------------------------
+    #------------------------------------------------------------------------------
     # NGF->E; apical dendrites (no sCRACM)
     ## Add the following level of detail?
     # -- L1 NGF -> L2/3+L5 tuft
     # -- L2/3 NGF -> L2/3+L5 distal apical
     # -- L5 NGF -> L5 prox apical
     netParams.subConnParams['NGF->E'] = {
-        'preConds': {'cellType': 'NGF'},
-        'postConds': {'cellType': ['IT', 'CT', 'PT']},
+        'preConds': {'cellType': 'NGF'}, 
+        'postConds': {'cellType': ['IT', 'CT', 'PT']},  
         'sec': 'apicdend',
         'groupSynMechs': NGFSynMech,
-        'density': 'uniform'}
+        'density': 'uniform'} 
 
-    # ------------------------------------------------------------------------------
+    #------------------------------------------------------------------------------
     # All->I; apical dendrites (no sCRACM)
     netParams.subConnParams['All->I'] = {
-        'preConds': {'cellType': ['IT', 'CT', 'PT'] + inhTypes + longPops},
-        'postConds': {'cellType': inhTypes},
+        'preConds': {'cellType': ['IT', 'CT', 'PT'] + inhTypes},# + longPops}, 
+        'postConds': {'cellType': inhTypes},  
         'sec': 'spiny',
         'groupSynMechs': ESynMech,
-        'density': 'uniform'}
+        'density': 'uniform'} 
 
-# ------------------------------------------------------------------------------
+report = defs.filter_by_enabled_cells_yaml(
+    netParams,
+    PROJECT_ROOT / "config" / "cells.yml",
+    verbose=True
+)
+
+#------------------------------------------------------------------------------
 # Description
-# ------------------------------------------------------------------------------
+#------------------------------------------------------------------------------
 netParams.description = """ 
 - M1 net, 6 layers, 7 cell types 
 - NCD-based connectivity from  Weiler et al. 2008; Anderson et al. 2010; Kiritani et al. 2012; 
@@ -799,5 +655,4 @@ netParams.description = """
 - v101: Parameterized long-range weights for each pop to use this in batch evol
 - v102: Fixed bug in I->IT and I->VIP conn due to cell model; renamed _simple to _reduced 
 - v103: Increased E->NGF/VIP and decreased default I->I; increased NGF weightNorm x1.5
-- v104: Adapted code to load thalamic inputs, and adapted to new batchtools
 """
